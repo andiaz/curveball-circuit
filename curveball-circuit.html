@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>CURVEBALL: CIRCUIT</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;500;700&display=swap');
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  background: #000;
+  color: #fff;
+  font-family: 'Rajdhani', sans-serif;
+  overflow: hidden;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#game-canvas {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 1;
+  touch-action: none;
+}
+
+.custom-cursor {
+  position: fixed;
+  width: 20px; height: 20px;
+  border: 2px solid #0ff;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 9999;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 10px #0ff, inset 0 0 5px #0ff;
+  display: none;
+}
+
+.hud {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  padding: 8px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  z-index: 100;
+  pointer-events: none;
+  font-family: 'Orbitron', monospace;
+}
+.hud-left, .hud-right, .hud-center { display: flex; align-items: center; gap: 8px; }
+.hud-center { position: absolute; left: 50%; transform: translateX(-50%); }
+.score-display { font-size: clamp(16px, 3vw, 24px); font-weight: 900; text-shadow: 0 0 20px currentColor; }
+.score-player { color: #0ff; }
+.score-enemy { color: #f04; }
+.score-divider { color: #fff5; font-size: 18px; margin: 0 4px; }
+.lives-container { display: flex; gap: 4px; }
+.life-orb { width: 10px; height: 10px; border-radius: 50%; background: #0ff; box-shadow: 0 0 8px #0ff; transition: all 0.3s; }
+.life-orb.lost { background: #333; box-shadow: none; }
+.level-badge { font-size: clamp(8px, 1.2vw, 10px); color: #fff8; letter-spacing: 2px; text-transform: uppercase; }
+.opponent-name { font-size: clamp(10px, 1.5vw, 12px); letter-spacing: 2px; text-transform: uppercase; }
+
+.modifier-badge {
+  position: fixed; top: 46px; left: 50%; transform: translateX(-50%);
+  font-family: 'Orbitron', monospace; font-size: 9px; letter-spacing: 2px;
+  color: #ff0; text-shadow: 0 0 10px #ff0; z-index: 100; pointer-events: none;
+  opacity: 0; transition: opacity 0.5s; white-space: nowrap;
+}
+.modifier-badge.active { opacity: 1; }
+
+.screen-overlay {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #000e; backdrop-filter: blur(5px);
+  opacity: 0; pointer-events: none; transition: opacity 0.4s;
+  padding: 20px; overflow-y: auto;
+}
+.screen-overlay.active { opacity: 1; pointer-events: all; }
+
+.title-logo {
+  font-family: 'Orbitron', monospace; font-size: clamp(32px, 8vw, 64px); font-weight: 900;
+  letter-spacing: 6px; text-transform: uppercase;
+  background: linear-gradient(135deg, #0ff, #f0f, #0ff); background-size: 200% 200%;
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  animation: gradShift 3s ease infinite; filter: drop-shadow(0 0 30px #0ff8); margin-bottom: 4px;
+}
+.title-sub {
+  font-family: 'Orbitron', monospace; font-size: clamp(12px, 3vw, 20px);
+  letter-spacing: 10px; color: #f0f; text-shadow: 0 0 20px #f0f; margin-bottom: 40px;
+}
+@keyframes gradShift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+
+.menu-btn {
+  font-family: 'Orbitron', monospace; font-size: 14px; letter-spacing: 3px; text-transform: uppercase;
+  color: #0ff; background: transparent; border: 1px solid #0ff4; padding: 14px 40px; margin: 6px;
+  cursor: pointer; transition: all 0.2s; -webkit-tap-highlight-color: transparent;
+}
+.menu-btn:hover, .menu-btn:active { background: #0ff1; border-color: #0ff; box-shadow: 0 0 30px #0ff3; }
+.menu-btn.secondary { font-size: 12px; color: #fff6; border-color: #fff2; padding: 10px 28px; }
+.menu-btn.secondary:hover, .menu-btn.secondary:active { color: #fff; border-color: #fff6; background: #fff1; }
+
+.career-map {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  max-height: 55vh; overflow-y: auto; padding: 10px; width: min(460px, 92vw);
+  -webkit-overflow-scrolling: touch;
+}
+.arena-card {
+  width: 100%; border: 1px solid #fff2; padding: 14px 16px; cursor: pointer;
+  transition: all 0.2s; -webkit-tap-highlight-color: transparent;
+}
+.arena-card:active { border-color: #0ff; background: #0ff08; }
+.arena-card.locked { opacity: 0.3; pointer-events: none; }
+.arena-card.completed { border-color: #0f04; }
+.arena-card.current { border-color: #0ff; box-shadow: 0 0 15px #0ff3; }
+.arena-name { font-family: 'Orbitron', monospace; font-size: 14px; letter-spacing: 3px; margin-bottom: 3px; }
+.arena-desc { font-size: 12px; color: #fff6; letter-spacing: 1px; }
+.arena-opponents { display: flex; gap: 6px; margin-top: 6px; }
+.opp-pip { width: 8px; height: 8px; border-radius: 50%; border: 1px solid #fff4; }
+.opp-pip.defeated { background: #0f0; border-color: #0f0; }
+.opp-pip.current { background: #0ff; border-color: #0ff; box-shadow: 0 0 8px #0ff; }
+.opp-pip.boss { border-color: #f0f; }
+.opp-pip.boss.defeated { background: #f0f; border-color: #f0f; }
+
+.prematch { text-align: center; }
+.opponent-portrait { width: 90px; height: 90px; border-radius: 50%; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; font-family: 'Orbitron', monospace; font-size: 36px; font-weight: 900; letter-spacing: 2px; border: 2px solid; }
+.opponent-title { font-family: 'Orbitron', monospace; font-size: 24px; font-weight: 700; letter-spacing: 4px; margin-bottom: 5px; text-shadow: 0 0 20px currentColor; }
+.opponent-desc { font-size: 13px; color: #fff8; letter-spacing: 1px; max-width: 360px; margin: 0 auto 8px; line-height: 1.5; }
+.opponent-ability { font-family: 'Orbitron', monospace; font-size: 10px; letter-spacing: 2px; padding: 5px 14px; border: 1px solid; display: inline-block; margin-bottom: 18px; }
+.modifier-preview { font-size: 11px; color: #ff0; letter-spacing: 2px; margin-bottom: 16px; }
+
+.result-title { font-family: 'Orbitron', monospace; font-size: clamp(32px, 8vw, 48px); font-weight: 900; letter-spacing: 5px; margin-bottom: 12px; }
+.result-title.win { color: #0ff; text-shadow: 0 0 40px #0ff; }
+.result-title.lose { color: #f04; text-shadow: 0 0 40px #f04; }
+.result-stats { font-size: 13px; color: #fff8; letter-spacing: 2px; margin-bottom: 24px; }
+
+.center-message {
+  position: fixed; top: 45%; left: 50%; transform: translate(-50%, -50%);
+  font-family: 'Orbitron', monospace; font-size: clamp(20px, 5vw, 36px); font-weight: 900;
+  letter-spacing: 4px; z-index: 150; pointer-events: none; opacity: 0;
+  text-shadow: 0 0 30px currentColor; transition: opacity 0.3s; text-align: center; width: 90%;
+}
+
+.scanlines {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, #0001 2px, #0001 4px);
+  z-index: 9998; pointer-events: none;
+}
+
+.powerup-flash { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 90; pointer-events: none; opacity: 0; transition: opacity 0.1s; }
+
+.how-to-play { max-width: 400px; text-align: center; }
+.how-to-play h2 { font-family: 'Orbitron', monospace; font-size: 18px; letter-spacing: 3px; color: #0ff; margin-bottom: 20px; }
+.how-to-play p { font-size: 14px; color: #fffc; line-height: 1.7; margin-bottom: 10px; letter-spacing: 1px; }
+.how-to-play .key { display: inline-block; background: #fff1; border: 1px solid #fff3; padding: 2px 8px; font-family: 'Orbitron', monospace; font-size: 11px; border-radius: 3px; }
+
+.curve-bonus { position: fixed; z-index: 150; pointer-events: none; font-family: 'Orbitron', monospace; font-weight: 700; color: #ff0; text-shadow: 0 0 15px #ff0; opacity: 0; }
+@keyframes scorePop { 0%{transform:scale(1)} 50%{transform:scale(1.5)} 100%{transform:scale(1)} }
+.score-pop { animation: scorePop 0.3s ease-out; }
+</style>
+</head>
+<body>
+
+<canvas id="game-canvas"></canvas>
+<div class="custom-cursor" id="cursor"></div>
+<div class="scanlines"></div>
+
+<div class="hud" id="hud" style="display:none;">
+  <div class="hud-left">
+    <div class="lives-container" id="lives"></div>
+    <span class="level-badge" id="level-badge"></span>
+  </div>
+  <div class="hud-center">
+    <span class="score-display score-player" id="score-player">0</span>
+    <span class="score-display score-divider">:</span>
+    <span class="score-display score-enemy" id="score-enemy">0</span>
+  </div>
+  <div class="hud-right">
+    <span class="opponent-name" id="opp-name-hud" style="color:#f04;"></span>
+    <button id="btn-pause" onclick="togglePause()" style="background:none;border:1px solid #fff3;color:#fff6;font-family:'Orbitron',monospace;font-size:9px;letter-spacing:2px;padding:4px 10px;cursor:pointer;pointer-events:all;margin-left:8px;">ESC</button>
+  </div>
+</div>
+
+<div class="screen-overlay" id="screen-pause">
+  <div style="text-align:center;">
+    <div style="font-family:'Orbitron',monospace;font-size:clamp(24px,5vw,40px);font-weight:900;letter-spacing:5px;color:#0ff;margin-bottom:24px;">PAUSED</div>
+    <button class="menu-btn" onclick="togglePause()">RESUME</button>
+    <button class="menu-btn secondary" onclick="quitMatch()">QUIT MATCH</button>
+  </div>
+</div>
+
+<div class="modifier-badge" id="modifier-badge"></div>
+<div class="center-message" id="center-msg"></div>
+<div class="powerup-flash" id="powerup-flash"></div>
+
+<div class="screen-overlay active" id="screen-title">
+  <div class="title-logo">CURVEBALL</div>
+  <div class="title-sub">CIRCUIT</div>
+  <button class="menu-btn" onclick="showScreen('career')">ENTER THE CIRCUIT</button>
+  <button class="menu-btn secondary" onclick="showScreen('quickplay')">QUICK PLAY</button>
+  <button class="menu-btn secondary" onclick="showScreen('howto')">HOW TO PLAY</button>
+  <button class="menu-btn secondary" onclick="if(confirm('Clear all progress?')){clearSave();}" style="margin-top:12px;font-size:10px;color:#fff3;border-color:#fff1;">CLEAR SAVE</button>
+</div>
+
+<div class="screen-overlay" id="screen-howto">
+  <div class="how-to-play">
+    <h2>// HOW TO PLAY</h2>
+    <p>Drag your <span class="key">FINGER</span> or move <span class="key">MOUSE</span> to control the paddle.</p>
+    <p>Hit the ball past your opponent. First to <span class="key">3</span> wins.</p>
+    <p>Swipe <em>while</em> hitting the ball to apply <span style="color:#0ff;">CURVE</span>.</p>
+    <p>Each opponent has unique abilities. Adapt or lose.</p>
+    <p style="color:#ff0; margin-top: 15px;">Some matches have modifiers — multi-ball, shrinking tunnels, and more.</p>
+  </div>
+  <button class="menu-btn secondary" onclick="showScreen('title')" style="margin-top: 25px;">BACK</button>
+</div>
+
+<div class="screen-overlay" id="screen-quickplay">
+  <div style="font-family:'Orbitron',monospace; font-size:16px; letter-spacing:4px; margin-bottom:16px; color:#0ff;">// QUICK PLAY</div>
+  <div class="career-map" id="qp-roster"></div>
+  <button class="menu-btn secondary" onclick="showScreen('title')" style="margin-top: 12px;">BACK</button>
+</div>
+
+<div class="screen-overlay" id="screen-career">
+  <div style="font-family:'Orbitron',monospace; font-size:16px; letter-spacing:4px; margin-bottom:16px; color:#0ff;">// THE CIRCUIT</div>
+  <div class="career-map" id="career-map"></div>
+  <button class="menu-btn secondary" onclick="showScreen('title')" style="margin-top: 12px;">BACK</button>
+</div>
+
+<div class="screen-overlay" id="screen-prematch">
+  <div class="prematch">
+    <div class="opponent-portrait" id="opp-portrait"></div>
+    <div class="opponent-title" id="opp-title"></div>
+    <div class="opponent-desc" id="opp-desc"></div>
+    <div id="opp-flavor" style="font-size:12px;color:#fff6;font-style:italic;letter-spacing:1px;max-width:360px;margin:0 auto 12px;line-height:1.5;"></div>
+    <div class="opponent-ability" id="opp-ability"></div>
+    <div class="modifier-preview" id="mod-preview"></div>
+    <button class="menu-btn" id="btn-fight" onclick="startMatch()">FIGHT</button>
+  </div>
+</div>
+
+<div class="screen-overlay" id="screen-arena-intro">
+  <div style="text-align:center;max-width:440px;">
+    <div id="arena-intro-name" style="font-family:'Orbitron',monospace;font-size:clamp(20px,5vw,32px);font-weight:900;letter-spacing:5px;margin-bottom:8px;"></div>
+    <div id="arena-intro-subtitle" style="font-family:'Orbitron',monospace;font-size:12px;letter-spacing:3px;color:#fff8;margin-bottom:24px;"></div>
+    <div id="arena-intro-text" style="font-size:14px;color:#fffc;line-height:1.7;letter-spacing:1px;margin-bottom:28px;"></div>
+    <button class="menu-btn" id="btn-arena-intro-continue">CONTINUE</button>
+  </div>
+</div>
+
+<div class="screen-overlay" id="screen-result">
+  <div class="result-title" id="result-title"></div>
+  <div class="result-stats" id="result-stats"></div>
+  <button class="menu-btn" id="btn-result-continue"></button>
+  <button class="menu-btn secondary" onclick="if(State.career.lives<=0){State.career.lives=5;saveGame();}showScreen('career')" style="margin-top: 5px;">BACK TO CIRCUIT</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+
+const State = {
+  screen: 'title',
+  career: { currentArena:0, currentOpponent:0, lives:5, totalScore:0, defeated:{} },
+  match: { playerScore:0, enemyScore:0, scoreToWin:3, active:false, serving:false, rallyHits:0, quickPlay:false, opponent:null, modifier:null },
+  ball: { x:0, y:0, z:0, vx:0, vy:0, vz:0, speed:0.35, curveX:0, curveY:0 },
+  paddle: { x:0, y:0, vx:0, vy:0, width:1.2, height:0.9 },
+  enemy: { x:0, y:0, width:1.6, height:1.2, skill:0.04, curveSkill:0.3 },
+  tunnel: { width:5, height:3.75, length:18 },
+  input: { x:0, y:0, prevX:0, prevY:0, active:false },
+  multiBalls: [], obstacles: [], particles: [], trailPoints: [],
+};
+
+// --- SAVE/LOAD ---
+const SAVE_KEY='curveball_circuit_save';
+function saveGame(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(State.career));}catch(e){}}
+function loadGame(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY));if(s&&typeof s.defeated==='object')Object.assign(State.career,s);}catch(e){}}
+function clearSave(){localStorage.removeItem(SAVE_KEY);State.career={currentArena:0,currentOpponent:0,lives:5,totalScore:0,defeated:{}};}
+loadGame();
+
+const ARENAS = [
+  { name:"NEON ARCADE", desc:"The Outer Firewall", color:"#0ff",
+    introText:"You are SIGNAL, a rogue packet that woke up at the system's edge. To escape, you must fight through the Circuit. The outer firewall is where they train their watchdogs.",
+    opponents:[
+    { name:"STATIC",icon:"S",color:"#4af",desc:"Training drone. Slow, no tricks.",flavor:"First boot. First fight. Don't get comfortable.",ability:"NONE",abilityDesc:"TRAINING DRONE",skill:0.028,curveSkill:0.05,speed:0.26,isBoss:false },
+    { name:"ECHO",icon:"E",color:"#4f8",desc:"Mimics your last curve direction.",flavor:"It studies your patterns. Change them.",ability:"MIRROR_CURVE",abilityDesc:"MIRRORS YOUR CURVE",skill:0.036,curveSkill:0.3,speed:0.28,isBoss:false },
+    { name:"VIPER",icon:"V",color:"#0f0",desc:"Insane curve shots.",flavor:"The firewall's fang. Dodge the venom.",ability:"SUPER_CURVE",abilityDesc:"EXTREME CURVE",skill:0.04,curveSkill:0.7,speed:0.30,isBoss:true,modifier:"SPEED_RAMP" }
+  ]},
+  { name:"VOID SECTOR", desc:"The Deep Process Layer", color:"#f0f",
+    introText:"Past the firewall, the system gets strange. Processes here have evolved beyond their original code.",
+    opponents:[
+    { name:"GLITCH",icon:"G",color:"#f0f",desc:"Paddle teleports randomly.",flavor:"It doesn't play by the rules. Neither should you.",ability:"TELEPORT",abilityDesc:"TELEPORTING PADDLE",skill:0.034,curveSkill:0.35,speed:0.30,isBoss:false,modifier:"MULTI_BALL" },
+    { name:"TANK",icon:"T",color:"#88f",desc:"Oversized paddle. Find the edges.",flavor:"It covers everything. Find the gaps.",ability:"BIG_PADDLE",abilityDesc:"OVERSIZED PADDLE",skill:0.048,curveSkill:0.2,speed:0.29,isBoss:false },
+    { name:"PHANTOM",icon:"P",color:"#a0f",desc:"Invisible paddle.",flavor:"You can't hit what you can't see.",ability:"INVISIBLE",abilityDesc:"INVISIBLE PADDLE",skill:0.046,curveSkill:0.45,speed:0.32,isBoss:true,modifier:"SHRINK_TUNNEL" }
+  ]},
+  { name:"INFERNO GRID", desc:"The Core", color:"#f80",
+    introText:"The core burns hot. These are the system's last and deadliest defenses. Win here, and you're free.",
+    opponents:[
+    { name:"BLAZE",icon:"B",color:"#f60",desc:"Ball accelerates on every return.",flavor:"Every hit feeds the fire.",ability:"ACCELERATE",abilityDesc:"BALL SPEEDS UP",skill:0.048,curveSkill:0.5,speed:0.30,isBoss:false,modifier:"OBSTACLES" },
+    { name:"SPLIT",icon:"X",color:"#ff0",desc:"Splits ball into two on return.",flavor:"One becomes two. Stay sharp.",ability:"SPLIT_BALL",abilityDesc:"SPLITS BALL",skill:0.048,curveSkill:0.4,speed:0.32,isBoss:false },
+    { name:"NEXUS",icon:"N",color:"#f00",desc:"The final boss. All abilities. No mercy.",flavor:"The Circuit ends here. It has everything. You have skill.",ability:"ALL",abilityDesc:"ALL ABILITIES",skill:0.055,curveSkill:0.6,speed:0.34,isBoss:true,modifier:"CHAOS" }
+  ]}
+];
+
+const MODIFIERS = {
+  SPEED_RAMP:{name:"VELOCITY SURGE",desc:"Ball gets faster each rally"},
+  MULTI_BALL:{name:"MULTI BALL",desc:"Extra balls spawn mid-rally"},
+  SHRINK_TUNNEL:{name:"CLOSING WALLS",desc:"Tunnel shrinks over time"},
+  OBSTACLES:{name:"OBSTACLE FIELD",desc:"Blockers in the tunnel"},
+  CHAOS:{name:"CHAOS MODE",desc:"All modifiers active"},
+};
+
+// --- TESTABLE PURE FUNCTIONS ---
+function mapMouseInput(clientX, clientY, winW, winH) {
+  return { x: -((clientX/winW)*2-1), y: -((clientY/winH)*2-1) };
+}
+
+function updatePaddlePosition(paddle, inputX, inputY, tunnel, dt) {
+  const tx=inputX*tunnel.width/2, ty=inputY*tunnel.height/2;
+  const vx=(tx-paddle.x)*0.3, vy=(ty-paddle.y)*0.3;
+  const nx=paddle.x+vx*dt, ny=paddle.y+vy*dt;
+  const phw=tunnel.width/2-paddle.width/2, phh=tunnel.height/2-paddle.height/2;
+  return { x:Math.max(-phw,Math.min(phw,nx)), y:Math.max(-phh,Math.min(phh,ny)), vx, vy };
+}
+
+function updateBallPhysics(ball, dt) {
+  return {
+    vx: ball.vx + ball.curveX*0.002*dt,
+    vy: ball.vy + ball.curveY*0.002*dt,
+    x: ball.x + (ball.vx + ball.curveX*0.002*dt)*dt,
+    y: ball.y + (ball.vy + ball.curveY*0.002*dt)*dt,
+    z: ball.z + ball.vz*dt
+  };
+}
+
+function checkWallBounce(ball, tunnel) {
+  const ww=tunnel.width/2-0.2, wh=tunnel.height/2-0.2;
+  const result={x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,bounced:false};
+  if(ball.x<-ww){result.x=-ww;result.vx=Math.abs(ball.vx);result.bounced=true;}
+  if(ball.x>ww){result.x=ww;result.vx=-Math.abs(ball.vx);result.bounced=true;}
+  if(ball.y<-wh){result.y=-wh;result.vy=Math.abs(ball.vy);result.bounced=true;}
+  if(ball.y>wh){result.y=wh;result.vy=-Math.abs(ball.vy);result.bounced=true;}
+  return result;
+}
+
+function checkPaddleHit(ball, paddle, tunnelLength, tolerance) {
+  if(ball.vz>=0||ball.z>-tunnelLength/2+0.5) return {hit:false,missed:false};
+  const dx=ball.x-paddle.x, dy=ball.y-paddle.y;
+  const tol=tolerance||0.1;
+  if(Math.abs(dx)<paddle.width/2+tol&&Math.abs(dy)<paddle.height/2+tol){
+    return {hit:true,missed:false,curveX:paddle.vx*8,curveY:paddle.vy*8,deflectX:dx*0.04,deflectY:dy*0.04};
+  }
+  if(ball.z<-tunnelLength/2-0.5) return {hit:false,missed:true};
+  return {hit:false,missed:false};
+}
+
+function reflectOffObstacle(ball, obstacle) {
+  const dx=ball.x-obstacle.x,dy=ball.y-obstacle.y,dz=ball.z-obstacle.z;
+  const d=Math.sqrt(dx*dx+dy*dy+dz*dz);
+  if(d>=obstacle.size+0.2) return null;
+  const nx=dx/d,ny=dy/d,nz=dz/d;
+  const dot=ball.vx*nx+ball.vy*ny+ball.vz*nz;
+  const push=obstacle.size+0.25-d;
+  return {
+    vx:ball.vx-2*dot*nx, vy:ball.vy-2*dot*ny, vz:ball.vz-2*dot*nz,
+    x:ball.x+nx*push, y:ball.y+ny*push, z:ball.z+nz*push
+  };
+}
+
+function calculateCurveBonus(curveX, curveY) {
+  return Math.sqrt(curveX*curveX+curveY*curveY);
+}
+
+// --- THREE.JS ---
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, alpha: false });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x000000);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x000000, 0.018);
+
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth/window.innerHeight, 0.1, 100);
+const T = State.tunnel;
+
+function updateCamera() {
+  const a = window.innerWidth / window.innerHeight;
+  if (a < 1) {
+    camera.fov = 90 - (a * 10);
+    camera.position.set(0, 0, -T.length/2 - 5);
+  } else {
+    // Must see full tunnel cross-section (±2.5 x ±1.875) at paddle depth
+    // Camera 3 units behind paddle, FOV ~68 ensures full visibility
+    camera.fov = 68 - Math.max(0, a - 2) * 3;
+    camera.position.set(0, 0, -T.length/2 - 3);
+  }
+  camera.aspect = a;
+  camera.updateProjectionMatrix();
+  camera.lookAt(0, 0, 0);
+}
+updateCamera();
+
+scene.add(new THREE.AmbientLight(0x112244, 0.6));
+const pointLight = new THREE.PointLight(0x0088ff, 1.2, 30);
+scene.add(pointLight);
+
+// --- TUNNEL ---
+const tunnelGroup = new THREE.Group();
+(function createTunnel() {
+  const gM = new THREE.LineBasicMaterial({color:0x0044aa,transparent:true,opacity:0.3});
+  const eM = new THREE.LineBasicMaterial({color:0x00aaff,transparent:true,opacity:0.6});
+  const hw=T.width/2, hh=T.height/2, hl=T.length/2;
+  function addLine(pts,mat,baseOp){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),mat);l.userData.baseOpacity=baseOp;tunnelGroup.add(l);}
+  for (let z=-hl; z<=hl; z+=1.5) {
+    [-hh,hh].forEach(y => addLine([new THREE.Vector3(-hw,y,z),new THREE.Vector3(hw,y,z)],gM,0.3));
+    [-hw,hw].forEach(x => addLine([new THREE.Vector3(x,-hh,z),new THREE.Vector3(x,hh,z)],gM,0.3));
+  }
+  for (let x=-hw;x<=hw;x+=1) addLine([new THREE.Vector3(x,-hh,-hl),new THREE.Vector3(x,-hh,hl)],gM,0.3);
+  for (let y=-hh;y<=hh;y+=1) [-hw,hw].forEach(x => addLine([new THREE.Vector3(x,y,-hl),new THREE.Vector3(x,y,hl)],gM,0.3));
+  [[-hw,-hh],[-hw,hh],[hw,-hh],[hw,hh]].forEach(([x,y]) => addLine([new THREE.Vector3(x,y,-hl),new THREE.Vector3(x,y,hl)],eM,0.6));
+  // Bright border rectangles at both ends
+  const bM = new THREE.LineBasicMaterial({color:0x00ffff,transparent:true,opacity:0.7});
+  const bMe = new THREE.LineBasicMaterial({color:0xff0044,transparent:true,opacity:0.4});
+  const playerRect=[new THREE.Vector3(-hw,-hh,-hl),new THREE.Vector3(hw,-hh,-hl),new THREE.Vector3(hw,hh,-hl),new THREE.Vector3(-hw,hh,-hl),new THREE.Vector3(-hw,-hh,-hl)];
+  const enemyRect=[new THREE.Vector3(-hw,-hh,hl),new THREE.Vector3(hw,-hh,hl),new THREE.Vector3(hw,hh,hl),new THREE.Vector3(-hw,hh,hl),new THREE.Vector3(-hw,-hh,hl)];
+  addLine(playerRect,bM,0.7);
+  addLine(enemyRect,bMe,0.4);
+  scene.add(tunnelGroup);
+})();
+
+// --- BALL ---
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.18,16,16), new THREE.MeshPhongMaterial({color:0x00ffff,emissive:0x00aaff,emissiveIntensity:0.8,transparent:true,opacity:0.9}));
+ballMesh.add(new THREE.Mesh(new THREE.SphereGeometry(0.3,16,16), new THREE.MeshBasicMaterial({color:0x00ffff,transparent:true,opacity:0.12})));
+scene.add(ballMesh);
+
+// --- PADDLES ---
+function makePaddle(color) {
+  const g = new THREE.Group(), w=1.1, h=0.8, r=0.12;
+  const s = new THREE.Shape();
+  s.moveTo(-w+r,-h); s.lineTo(w-r,-h); s.quadraticCurveTo(w,-h,w,-h+r);
+  s.lineTo(w,h-r); s.quadraticCurveTo(w,h,w-r,h); s.lineTo(-w+r,h);
+  s.quadraticCurveTo(-w,h,-w,h-r); s.lineTo(-w,-h+r); s.quadraticCurveTo(-w,-h,-w+r,-h);
+  g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(s.getPoints(32).map(p=>new THREE.Vector3(p.x,p.y,0))), new THREE.LineBasicMaterial({color})));
+  g.add(new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.08,side:THREE.DoubleSide})));
+  const cm = new THREE.LineBasicMaterial({color,transparent:true,opacity:0.3});
+  g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.4,0,0),new THREE.Vector3(0.4,0,0)]),cm));
+  g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,-0.3,0),new THREE.Vector3(0,0.3,0)]),cm));
+  return g;
+}
+const playerPaddle = makePaddle(0x00ffff); playerPaddle.position.z = -T.length/2; scene.add(playerPaddle);
+const enemyPaddle = makePaddle(0xff0044); enemyPaddle.position.z = T.length/2; scene.add(enemyPaddle);
+
+// Enemy end wall - subtle backdrop so ball passing behind the paddle is visible
+const endWallGeo = new THREE.PlaneGeometry(T.width, T.height);
+const endWallMat = new THREE.MeshBasicMaterial({color:0xff0022,transparent:true,opacity:0.12,side:THREE.DoubleSide});
+const endWall = new THREE.Mesh(endWallGeo, endWallMat);
+endWall.position.z = T.length/2;
+scene.add(endWall);
+
+// Trail + particles
+const MAX_TRAIL=30, trailPos=new Float32Array(MAX_TRAIL*3), trailCol=new Float32Array(MAX_TRAIL*4);
+const trailGeom = new THREE.BufferGeometry();
+trailGeom.setAttribute('position',new THREE.BufferAttribute(trailPos,3));
+trailGeom.setAttribute('color',new THREE.BufferAttribute(trailCol,4));
+scene.add(new THREE.Points(trailGeom, new THREE.PointsMaterial({size:0.06,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending})));
+
+const PM=150, pPos=new Float32Array(PM*3), pCol=new Float32Array(PM*4);
+const pGeom = new THREE.BufferGeometry();
+pGeom.setAttribute('position',new THREE.BufferAttribute(pPos,3));
+pGeom.setAttribute('color',new THREE.BufferAttribute(pCol,4));
+scene.add(new THREE.Points(pGeom, new THREE.PointsMaterial({size:0.08,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending})));
+
+const obsGroup = new THREE.Group(); scene.add(obsGroup);
+const mbGroup = new THREE.Group(); scene.add(mbGroup);
+
+// ============================================================
+//  INPUT
+// ============================================================
+const cursorEl = document.getElementById('cursor');
+
+// --- Mouse ---
+document.addEventListener('mousemove', e => {
+  if (isMobile) return;
+  cursorEl.style.left=e.clientX+'px'; cursorEl.style.top=e.clientY+'px'; cursorEl.style.display='block';
+  State.input.prevX=State.input.x; State.input.prevY=State.input.y;
+  State.input.x = -((e.clientX/window.innerWidth)*2-1);
+  State.input.y = -((e.clientY/window.innerHeight)*2-1);
+  State.input.active = true;
+});
+canvas.addEventListener('click', () => { if (State.match.serving && State.match.active) serveBall(); });
+
+// --- Touch --- paddle offset so finger doesn't cover it
+const TOUCH_OFFSET_Y = isMobile ? 0.4 : 0;
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  State.input.x = State.input.prevX = -((t.clientX/window.innerWidth)*2-1);
+  State.input.y = State.input.prevY = -((t.clientY/window.innerHeight)*2-1) + TOUCH_OFFSET_Y;
+  State.input.active = true;
+  if (State.match.serving && State.match.active) serveBall();
+}, {passive:false});
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  State.input.prevX=State.input.x; State.input.prevY=State.input.y;
+  State.input.x = -((t.clientX/window.innerWidth)*2-1);
+  State.input.y = -((t.clientY/window.innerHeight)*2-1) + TOUCH_OFFSET_Y;
+}, {passive:false});
+
+canvas.addEventListener('touchend', e => { e.preventDefault(); }, {passive:false});
+
+// ============================================================
+//  SCREENS
+// ============================================================
+function showScreen(name) {
+  document.querySelectorAll('.screen-overlay').forEach(s=>s.classList.remove('active'));
+  const el = document.getElementById('screen-'+name);
+  if (el) el.classList.add('active');
+  State.screen = name;
+  if (name==='career') buildCareerMap();
+  if (name==='quickplay') buildQPRoster();
+  if (['title','career','howto','result','arena-intro','quickplay'].includes(name)) { document.getElementById('hud').style.display='none'; State.match.active=false; }
+  if (!isMobile) { const m=['title','career','prematch','result','howto','arena-intro','quickplay'].includes(name); document.body.style.cursor=m?'default':'none'; cursorEl.style.display=m?'none':'block'; }
+}
+
+function buildCareerMap() {
+  const map = document.getElementById('career-map'); map.innerHTML = '';
+  ARENAS.forEach((arena, ai) => {
+    const allD = arena.opponents.every((_,oi)=>State.career.defeated[`${ai}-${oi}`]);
+    const unlocked = ai===0 || ARENAS[ai-1].opponents.every((_,oi)=>State.career.defeated[`${ai-1}-${oi}`]);
+    const card = document.createElement('div');
+    card.className = 'arena-card'+(allD?' completed':'')+(!unlocked?' locked':'')+(unlocked&&!allD?' current':'');
+    if (unlocked) card.style.borderColor = arena.color;
+    card.innerHTML = `<div class="arena-name" style="color:${arena.color}">${arena.name}</div><div class="arena-desc">${arena.desc}${!unlocked?' [LOCKED]':''}</div><div class="arena-opponents">${arena.opponents.map((o,oi)=>{const d=State.career.defeated[`${ai}-${oi}`];const c=unlocked&&!d&&arena.opponents.slice(0,oi).every((_,pi)=>State.career.defeated[`${ai}-${pi}`]);return`<div class="opp-pip ${d?'defeated':''} ${c?'current':''} ${o.isBoss?'boss':''}"></div>`;}).join('')}</div>`;
+    if (unlocked&&!allD) card.onclick=()=>{const oi=arena.opponents.findIndex((_,oi)=>!State.career.defeated[`${ai}-${oi}`]&&arena.opponents.slice(0,oi).every((_,pi)=>State.career.defeated[`${ai}-${pi}`]));if(oi<0)return;if(showArenaIntro(ai,oi))return;showPrematch(ai,oi);};
+    map.appendChild(card);
+  });
+  const ld = document.createElement('div');
+  ld.style.cssText='margin-top:12px;font-family:Orbitron,monospace;font-size:11px;color:#0ff;letter-spacing:2px;';
+  ld.innerHTML=`LIVES: ${'● '.repeat(State.career.lives)}${'○ '.repeat(Math.max(0,5-State.career.lives))}`;
+  map.appendChild(ld);
+}
+
+const arenaIntroSeen={};
+function showArenaIntro(ai,oi){
+  if(arenaIntroSeen[ai])return false;
+  arenaIntroSeen[ai]=true;
+  const a=ARENAS[ai];
+  document.getElementById('arena-intro-name').textContent=a.name;
+  document.getElementById('arena-intro-name').style.color=a.color;
+  document.getElementById('arena-intro-name').style.textShadow=`0 0 30px ${a.color}`;
+  document.getElementById('arena-intro-subtitle').textContent=a.desc;
+  document.getElementById('arena-intro-text').textContent=a.introText||'';
+  document.getElementById('btn-arena-intro-continue').onclick=()=>showPrematch(ai,oi);
+  showScreen('arena-intro');
+  return true;
+}
+
+let pendingA=0, pendingO=0;
+function showPrematch(ai,oi){
+  pendingA=ai; pendingO=oi;
+  const o=ARENAS[ai].opponents[oi];
+  document.getElementById('opp-portrait').textContent=o.icon;
+  document.getElementById('opp-portrait').style.borderColor=o.color;
+  document.getElementById('opp-portrait').style.boxShadow=`0 0 30px ${o.color}`;
+  document.getElementById('opp-title').textContent=o.name;
+  document.getElementById('opp-title').style.color=o.color;
+  document.getElementById('opp-desc').textContent=o.desc;
+  document.getElementById('opp-ability').textContent=o.abilityDesc;
+  document.getElementById('opp-ability').style.borderColor=o.color;
+  document.getElementById('opp-ability').style.color=o.color;
+  document.getElementById('opp-flavor').textContent=o.flavor||'';
+  const mod=o.modifier?MODIFIERS[o.modifier]:null;
+  document.getElementById('mod-preview').textContent=mod?`⚠ ${mod.name}: ${mod.desc}`:'';
+  showScreen('prematch');
+}
+
+// ============================================================
+//  MATCH
+// ============================================================
+function initMatch(opp, qp) {
+  Object.assign(State.match,{playerScore:0,enemyScore:0,scoreToWin:qp?5:3,rallyHits:0,active:true,quickPlay:qp,opponent:opp,modifier:opp.modifier||null});
+  State.enemy.skill=opp.skill; State.enemy.curveSkill=opp.curveSkill; State.ball.speed=opp.speed;
+  State.enemy.width=opp.ability==='BIG_PADDLE'?2.4:1.6; State.enemy.height=opp.ability==='BIG_PADDLE'?1.8:1.2;
+  State.tunnel.width=5; State.tunnel.height=3.75;
+  State.obstacles=[]; State.multiBalls=[]; obsGroup.clear(); mbGroup.clear(); tunnelGroup.scale.set(1,1,1);
+  if (opp.modifier==='OBSTACLES'||opp.modifier==='CHAOS') spawnObs();
+  startServe(); showScreen('game');
+  document.getElementById('hud').style.display='flex'; updateHUD();
+  const mb=document.getElementById('modifier-badge');
+  if(opp.modifier){mb.textContent=`⚠ ${MODIFIERS[opp.modifier].name}`;mb.classList.add('active');}else mb.classList.remove('active');
+}
+
+function startMatch(){ initMatch(ARENAS[pendingA].opponents[pendingO], false); }
+let qpLevel=0;
+const QP_NAMES=["DRONE","SPARK","SURGE","FLUX","BLITZ","STORM","NOVA","APEX"];
+function getQPOpponent(level){
+  const skill=Math.min(0.028+level*0.004,0.06);
+  const curveSkill=Math.min(0.1+level*0.08,0.7);
+  const speed=Math.min(0.24+level*0.015,0.36);
+  const ability=level>=6?'SUPER_CURVE':level>=4?'MIRROR_CURVE':level>=2?'NONE':'NONE';
+  return{name:QP_NAMES[Math.min(level,QP_NAMES.length-1)],icon:QP_NAMES[Math.min(level,QP_NAMES.length-1)][0],color:`hsl(${180+level*20},100%,60%)`,desc:`Level ${level+1}`,ability,abilityDesc:"QUICK PLAY",skill,curveSkill,speed,isBoss:false};
+}
+function startQuickPlay(level){ qpLevel=level||0; State.career.lives=5; initMatch(getQPOpponent(qpLevel),true); }
+
+function buildQPRoster(){
+  const el=document.getElementById('qp-roster'); el.innerHTML='';
+  QP_NAMES.forEach((name,i)=>{
+    const opp=getQPOpponent(i);
+    const card=document.createElement('div');
+    card.className='arena-card current';
+    card.style.borderColor=opp.color;
+    card.innerHTML=`<div class="arena-name" style="color:${opp.color}">${name}</div><div class="arena-desc">Level ${i+1} // ${opp.ability==='NONE'?'No ability':opp.ability.replace('_',' ')}</div>`;
+    card.onclick=()=>startQuickPlay(i);
+    el.appendChild(card);
+  });
+}
+
+function startServe(){
+  State.match.serving=true; scoreDb=false;
+  Object.assign(State.ball,{x:0,y:0,z:-T.length/2+1,vx:0,vy:0,vz:0,curveX:0,curveY:0});
+  State.match.rallyHits=0; State.trailPoints=[]; State.multiBalls=[]; mbGroup.clear();
+  showCenterMsg("TAP TO SERVE","#0ff",99999);
+}
+
+function serveBall(){
+  State.match.serving=false; hideCenterMsg();
+  const P=State.paddle;
+  State.ball.vz=State.ball.speed; playTone(660,0.1,'sine',0.08);
+  State.ball.vx=(Math.random()-0.5)*0.03; State.ball.vy=(Math.random()-0.5)*0.03;
+  // Apply serve spin from paddle movement at moment of serve
+  State.ball.curveX=P.vx*6; State.ball.curveY=P.vy*6;
+  const cm=calculateCurveBonus(State.ball.curveX,State.ball.curveY);
+  if(cm>1.5)showCurveBonus(cm);
+}
+
+function updateHUD(){
+  document.getElementById('score-player').textContent=State.match.playerScore;
+  document.getElementById('score-enemy').textContent=State.match.enemyScore;
+  document.getElementById('opp-name-hud').textContent=State.match.opponent?State.match.opponent.name:'';
+  document.getElementById('opp-name-hud').style.color=State.match.opponent?State.match.opponent.color:'#f04';
+  document.getElementById('level-badge').textContent=State.match.quickPlay?'QUICK PLAY':ARENAS[pendingA].name;
+  const le=document.getElementById('lives'); le.innerHTML='';
+  for(let i=0;i<5;i++){const o=document.createElement('div');o.className='life-orb'+(i>=State.career.lives?' lost':'');le.appendChild(o);}
+}
+
+let cmT=null;
+function showCenterMsg(t,c,d=1500){const e=document.getElementById('center-msg');e.textContent=t;e.style.color=c;e.style.opacity='1';clearTimeout(cmT);if(d<99000)cmT=setTimeout(hideCenterMsg,d);}
+function hideCenterMsg(){document.getElementById('center-msg').style.opacity='0';}
+
+function spawnP(x,y,z,c,n=12){for(let i=0;i<n&&State.particles.length<PM;i++)State.particles.push({x,y,z,vx:(Math.random()-0.5)*0.3,vy:(Math.random()-0.5)*0.3,vz:(Math.random()-0.5)*0.3,life:1,decay:0.015+Math.random()*0.02,color:c});}
+
+function popScore(who){
+  const el=document.getElementById(who==='player'?'score-player':'score-enemy');
+  el.classList.remove('score-pop');void el.offsetWidth;el.classList.add('score-pop');
+}
+
+function spawnObs(){
+  State.obstacles=[]; obsGroup.clear();
+  for(let i=0;i<2+Math.floor(Math.random()*3);i++){
+    const o={x:(Math.random()-0.5)*(T.width-1),y:(Math.random()-0.5)*(T.height-1),z:-T.length/4+Math.random()*T.length/2,size:0.3+Math.random()*0.3};
+    State.obstacles.push(o);
+    const m=new THREE.Mesh(new THREE.OctahedronGeometry(o.size,0),new THREE.MeshBasicMaterial({color:0xff8800,wireframe:true,transparent:true,opacity:0.6}));
+    m.position.set(o.x,o.y,o.z); obsGroup.add(m);
+  }
+}
+
+function spawnMB(){
+  const B=State.ball;
+  const mb={x:B.x,y:B.y,z:B.z,vx:B.vx+(Math.random()-0.5)*0.1,vy:B.vy+(Math.random()-0.5)*0.1,vz:B.vz<0?B.vz:-Math.abs(B.vz),curveX:(Math.random()-0.5)*3,curveY:(Math.random()-0.5)*3};
+  State.multiBalls.push(mb);
+  mbGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.15,12,12),new THREE.MeshPhongMaterial({color:0xff00ff,emissive:0xff0088,emissiveIntensity:0.5,transparent:true,opacity:0.7})));
+  spawnP(mb.x,mb.y,mb.z,{r:1,g:0,b:1},6);
+}
+
+function flashScreen(c){const e=document.getElementById('powerup-flash');e.style.background=`radial-gradient(ellipse at center, ${c}22, transparent 70%)`;e.style.opacity='1';setTimeout(()=>e.style.opacity='0',150);}
+
+function showCurveBonus(m){
+  const b=document.createElement('div');b.className='curve-bonus';
+  b.textContent=m>4?'SUPER CURVE!':m>2.5?'GREAT CURVE!':'CURVE!';
+  b.style.cssText=`left:50%;top:35%;transform:translate(-50%,-50%);font-size:${m>4?20:14}px;`;
+  document.body.appendChild(b);
+  let op=1,y=0;const a=()=>{op-=0.025;y-=1;b.style.opacity=op;b.style.top=`calc(35% + ${y}px)`;if(op>0)requestAnimationFrame(a);else b.remove();};
+  requestAnimationFrame(()=>{b.style.opacity='1';requestAnimationFrame(a);});
+}
+
+// --- AUDIO ---
+let audioCtx=null;
+function getAudioCtx(){if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();return audioCtx;}
+function playTone(freq,duration=0.1,type='sine',vol=0.15){
+  try{const ctx=getAudioCtx();if(ctx.state==='suspended')ctx.resume();
+  const osc=ctx.createOscillator(),gain=ctx.createGain();
+  osc.type=type;osc.frequency.value=freq;
+  gain.gain.setValueAtTime(vol,ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+duration);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start();osc.stop(ctx.currentTime+duration);}catch(e){}
+}
+
+// --- MUSIC ---
+const musicTracks=['assets/neon-overtime-1.mp3','assets/neon-overtime-2.mp3'];
+let currentTrack=0, musicEl=null, musicStarted=false;
+
+function initMusic(){
+  if(musicStarted)return;
+  musicStarted=true;
+  musicEl=new Audio(musicTracks[0]);
+  musicEl.volume=0.35;
+  musicEl.addEventListener('ended',()=>{
+    currentTrack=(currentTrack+1)%musicTracks.length;
+    musicEl.src=musicTracks[currentTrack];
+    musicEl.play().catch(()=>{});
+  });
+  musicEl.play().catch(()=>{});
+}
+
+// Start music on first user interaction (required by browsers)
+function startMusicOnce(){initMusic();['click','touchstart','keydown'].forEach(e=>document.removeEventListener(e,startMusicOnce));}
+['click','touchstart','keydown'].forEach(evt=>document.addEventListener(evt,startMusicOnce));
+
+// --- PAUSE ---
+let paused=false;
+function togglePause(){
+  if(!State.match.active&&!paused)return;
+  paused=!paused;
+  if(paused){
+    State.match.active=false;
+    document.getElementById('screen-pause').classList.add('active');
+    if(!isMobile){document.body.style.cursor='default';cursorEl.style.display='none';}
+  } else {
+    State.match.active=true;
+    document.getElementById('screen-pause').classList.remove('active');
+    if(!isMobile){document.body.style.cursor='none';cursorEl.style.display='block';}
+    lastT=performance.now(); // prevent dt spike after unpause
+  }
+}
+function quitMatch(){
+  paused=false;
+  State.match.active=false;
+  document.getElementById('screen-pause').classList.remove('active');
+  showScreen(State.match.quickPlay?'quickplay':'career');
+}
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    if(paused||State.match.active)togglePause();
+  }
+});
+
+// --- SCREEN SHAKE ---
+let shakeIntensity=0, shakeDuration=0;
+function triggerShake(intensity=0.15,duration=12){shakeIntensity=intensity;shakeDuration=duration;}
+
+let scoreDb=false;
+function onScore(who){
+  if(!State.match.active||scoreDb)return;
+  scoreDb=true;
+  // Freeze ball until next serve to prevent multi-scoring
+  Object.assign(State.ball,{vx:0,vy:0,vz:0,curveX:0,curveY:0});
+  if(who==='player'){State.match.playerScore++;showCenterMsg("POINT!","#0ff",900);spawnP(0,0,T.length/2,{r:0,g:1,b:1},18);flashScreen('#0ff');playTone(880,0.2,'triangle',0.15);triggerShake(0.06,6);popScore('player');}
+  else{State.match.enemyScore++;State.career.lives--;showCenterMsg("MISSED","#f04",900);spawnP(0,0,-T.length/2,{r:1,g:0,b:0.2},18);flashScreen('#f00');playTone(110,0.3,'sawtooth',0.1);triggerShake(0.12,10);popScore('enemy');}
+  updateHUD();
+  if(State.match.playerScore>=State.match.scoreToWin){setTimeout(()=>endMatch('win'),700);return;}
+  if(State.match.enemyScore>=State.match.scoreToWin||State.career.lives<=0){setTimeout(()=>endMatch('lose'),700);return;}
+  setTimeout(()=>{if(State.match.active)startServe();},1100);
+}
+
+function endMatch(r){
+  State.match.active=false;
+  const tE=document.getElementById('result-title'),sE=document.getElementById('result-stats'),bE=document.getElementById('btn-result-continue');
+  if(r==='win'){
+    tE.textContent='VICTORY';tE.className='result-title win';
+    sE.textContent=`${State.match.playerScore} - ${State.match.enemyScore} // ${State.match.opponent.name} DEFEATED`;
+    if(State.match.quickPlay){
+      qpLevel++;
+      bE.textContent='NEXT OPPONENT';
+      bE.onclick=()=>initMatch(getQPOpponent(qpLevel),true);
+    } else {
+      State.career.defeated[`${pendingA}-${pendingO}`]=true;saveGame();
+      const allD=ARENAS.every((a,ai)=>a.opponents.every((_,oi)=>State.career.defeated[`${ai}-${oi}`]));
+      if(allD){
+        tE.textContent='SIGNAL ESCAPES';
+        sE.textContent='The Circuit is broken. But the system remembers...';
+        bE.textContent='RETURN TO TITLE';
+      } else bE.textContent='CONTINUE';
+      bE.onclick=()=>showScreen(allD?'title':'career');
+    }
+  } else {
+    tE.textContent=State.career.lives<=0?'GAME OVER':'DEFEATED';tE.className='result-title lose';
+    sE.textContent=`${State.match.playerScore} - ${State.match.enemyScore} // ${State.match.opponent.name} WINS`;
+    if(State.career.lives<=0){bE.textContent='RESTART CIRCUIT';bE.onclick=()=>{State.career={currentArena:0,currentOpponent:0,lives:5,totalScore:0,defeated:{}};saveGame();showScreen('career');};}
+    else{bE.textContent='RETRY';bE.onclick=()=>showPrematch(pendingA,pendingO);}
+  }
+  showScreen('result');
+}
+
+// ============================================================
+//  GAME LOOP
+// ============================================================
+let lastT=0, glitchT=0, eInvisA=0;
+
+function loop(time){
+  requestAnimationFrame(loop);
+  const dt=Math.min((time-lastT)/16.667,3); lastT=time;
+  if(!State.match.active){renderer.render(scene,camera);return;}
+
+  const B=State.ball, P=State.paddle, E=State.enemy, opp=State.match.opponent;
+
+  // PADDLE
+  const tx=State.input.x*T.width/2, ty=State.input.y*T.height/2;
+  P.vx=(tx-P.x)*0.3; P.vy=(ty-P.y)*0.3;
+  P.x+=P.vx*dt; P.y+=P.vy*dt;
+  const phw=T.width/2-P.width/2, phh=T.height/2-P.height/2;
+  P.x=Math.max(-phw,Math.min(phw,P.x)); P.y=Math.max(-phh,Math.min(phh,P.y));
+  playerPaddle.position.set(P.x,P.y,-T.length/2);
+  playerPaddle.scale.set(P.width/2.2,P.height/1.6,1);
+
+  // ENEMY
+  let etx=B.x+B.curveX*2, ety=B.y+B.curveY*2;
+  if(opp&&opp.ability==='MIRROR_CURVE'&&B.vz>0){etx=B.x-B.curveX;ety=B.y-B.curveY;}
+  if(opp&&(opp.ability==='TELEPORT'||opp.ability==='ALL')){glitchT+=dt;if(glitchT>60+Math.random()*120){E.x=(Math.random()-0.5)*T.width*0.6;E.y=(Math.random()-0.5)*T.height*0.6;glitchT=0;spawnP(E.x,E.y,T.length/2,{r:1,g:0,b:1},6);}}
+  const es=E.skill*dt*3;
+  E.x+=(etx-E.x)*es; E.y+=(ety-E.y)*es;
+  const ehw=T.width/2-E.width/2, ehh=T.height/2-E.height/2;
+  E.x=Math.max(-ehw,Math.min(ehw,E.x)); E.y=Math.max(-ehh,Math.min(ehh,E.y));
+  enemyPaddle.position.set(E.x,E.y,T.length/2);
+  enemyPaddle.scale.set(E.width/2.2,E.height/1.6,1);
+
+  if(opp&&(opp.ability==='INVISIBLE'||opp.ability==='ALL')){
+    eInvisA=B.vz>0?Math.max(0,eInvisA-0.02*dt):Math.min(1,eInvisA+0.1*dt);
+    enemyPaddle.children.forEach(c=>{if(c.material)c.material.opacity=opp.ability==='ALL'?0.15+eInvisA*0.85:eInvisA*0.7;});
+  }else enemyPaddle.children.forEach(c=>{if(c.material&&c.type==='Mesh')c.material.opacity=0.08;});
+
+  // BALL
+  if(!State.match.serving){
+    B.vx+=B.curveX*0.002*dt; B.vy+=B.curveY*0.002*dt;
+    B.x+=B.vx*dt; B.y+=B.vy*dt; B.z+=B.vz*dt;
+
+    const ww=T.width/2-0.2, wh=T.height/2-0.2;
+    if(B.x<-ww){B.x=-ww;B.vx=Math.abs(B.vx);spawnP(B.x,B.y,B.z,{r:0,g:0.5,b:1},3);playTone(220,0.05,'sine',0.05);}
+    if(B.x>ww){B.x=ww;B.vx=-Math.abs(B.vx);spawnP(B.x,B.y,B.z,{r:0,g:0.5,b:1},3);playTone(220,0.05,'sine',0.05);}
+    if(B.y<-wh){B.y=-wh;B.vy=Math.abs(B.vy);spawnP(B.x,B.y,B.z,{r:0,g:0.5,b:1},3);playTone(220,0.05,'sine',0.05);}
+    if(B.y>wh){B.y=wh;B.vy=-Math.abs(B.vy);spawnP(B.x,B.y,B.z,{r:0,g:0.5,b:1},3);playTone(220,0.05,'sine',0.05);}
+
+    // Obstacles
+    State.obstacles.forEach(o=>{
+      const dx=B.x-o.x,dy=B.y-o.y,dz=B.z-o.z,d=Math.sqrt(dx*dx+dy*dy+dz*dz);
+      if(d<o.size+0.2){
+        const nx=dx/d,ny=dy/d,nz=dz/d;
+        const dot=B.vx*nx+B.vy*ny+B.vz*nz;
+        B.vx-=2*dot*nx;B.vy-=2*dot*ny;B.vz-=2*dot*nz;
+        const push=o.size+0.25-d;
+        B.x+=nx*push;B.y+=ny*push;B.z+=nz*push;
+        spawnP(B.x,B.y,B.z,{r:1,g:0.5,b:0},6);
+      }
+    });
+
+    // PLAYER HIT
+    if(B.vz<0&&B.z<=-T.length/2+0.5){
+      const dx=B.x-P.x,dy=B.y-P.y;
+      if(Math.abs(dx)<P.width/2+0.1&&Math.abs(dy)<P.height/2+0.1){
+        B.vz=Math.abs(B.vz);B.z=-T.length/2+0.55;
+        B.curveX=P.vx*8;B.curveY=P.vy*8;
+        B.vx+=dx*0.04;B.vy+=dy*0.04;
+        State.match.rallyHits++;
+        const cm=Math.sqrt(B.curveX*B.curveX+B.curveY*B.curveY);
+        if(cm>1.5)showCurveBonus(cm);
+        spawnP(B.x,B.y,B.z,{r:0,g:1,b:1},10);flashScreen('#0ff');playTone(440,0.08,'square',0.1);triggerShake(0.03,4);
+        if(opp&&(opp.ability==='ACCELERATE'||opp.ability==='ALL')){const s=Math.sqrt(B.vx*B.vx+B.vy*B.vy+B.vz*B.vz);const r=s*1.05/s;B.vx*=r;B.vy*=r;B.vz*=r;}
+      } else if(B.z<-T.length/2-0.5) onScore('enemy');
+    }
+
+    // ENEMY HIT
+    if(B.vz>0&&B.z>=T.length/2-0.5){
+      const dx=B.x-E.x,dy=B.y-E.y;
+      if(Math.abs(dx)<E.width/2&&Math.abs(dy)<E.height/2){
+        B.vz=-Math.abs(B.vz);B.z=T.length/2-0.55;
+        B.curveX=(Math.random()-0.5)*E.curveSkill*10;B.curveY=(Math.random()-0.5)*E.curveSkill*10;
+        B.vx+=dx*0.03;B.vy+=dy*0.03;
+        if(opp&&(opp.ability==='SUPER_CURVE'||opp.ability==='ALL')){B.curveX*=1.8;B.curveY*=1.8;}
+        if(opp&&(opp.ability==='SPLIT_BALL'||opp.ability==='ALL')&&State.multiBalls.length<2&&Math.random()<0.35)spawnMB();
+        if(State.match.modifier==='SPEED_RAMP'||State.match.modifier==='CHAOS'){const s=Math.sqrt(B.vx*B.vx+B.vy*B.vy+B.vz*B.vz);const r=s*1.08/s;B.vx*=r;B.vy*=r;B.vz*=r;}
+        State.match.rallyHits++;spawnP(B.x,B.y,B.z,{r:1,g:0,b:0.3},10);
+      } else if(B.z>T.length/2+0.5) onScore('player');
+    }
+
+    if((State.match.modifier==='MULTI_BALL'||State.match.modifier==='CHAOS')&&State.multiBalls.length<2&&Math.random()<0.002*dt)spawnMB();
+    if(State.match.modifier==='SHRINK_TUNNEL'||State.match.modifier==='CHAOS'){const s=tunnelGroup.scale.x;tunnelGroup.scale.set(Math.max(0.72,s-0.00004*dt),Math.max(0.72,s-0.00004*dt),1);}
+
+    // Multi-balls
+    for(let i=State.multiBalls.length-1;i>=0;i--){
+      const m=State.multiBalls[i];
+      const mesh=mbGroup.children[i];
+      m.vx+=m.curveX*0.002*dt;m.vy+=m.curveY*0.002*dt;
+      m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt;
+      if(m.x<-ww||m.x>ww)m.vx*=-1;if(m.y<-wh||m.y>wh)m.vy*=-1;
+      let removed=false;
+      if(m.vz<0&&m.z<=-T.length/2+0.5){
+        if(Math.abs(m.x-P.x)<P.width/2+0.1&&Math.abs(m.y-P.y)<P.height/2+0.1){spawnP(m.x,m.y,m.z,{r:0,g:1,b:1},6);removed=true;}
+        else if(m.z<-T.length/2-0.5){removed=true;onScore('enemy');}
+      }
+      if(!removed&&m.z>T.length/2+0.5) removed=true;
+      if(removed){State.multiBalls.splice(i,1);if(mesh)mbGroup.remove(mesh);continue;}
+      if(mesh) mesh.position.set(m.x,m.y,m.z);
+    }
+  }
+
+  // VISUALS
+  if(State.match.serving){ballMesh.position.set(P.x,P.y,-T.length/2+1);B.x=P.x;B.y=P.y;B.z=-T.length/2+1;}
+  else ballMesh.position.set(B.x,B.y,B.z);
+
+  if(!State.match.serving){State.trailPoints.unshift({x:B.x,y:B.y,z:B.z});if(State.trailPoints.length>MAX_TRAIL)State.trailPoints.pop();}
+  for(let i=0;i<MAX_TRAIL;i++){const p=State.trailPoints[i];if(p){trailPos[i*3]=p.x;trailPos[i*3+1]=p.y;trailPos[i*3+2]=p.z;const a=1-i/MAX_TRAIL;trailCol[i*4]=0;trailCol[i*4+1]=a;trailCol[i*4+2]=a;trailCol[i*4+3]=a*0.5;}else trailCol[i*4+3]=0;}
+  trailGeom.attributes.position.needsUpdate=true;trailGeom.attributes.color.needsUpdate=true;
+
+  // Particles
+  for(let i=State.particles.length-1;i>=0;i--){const p=State.particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=p.decay*dt;if(p.life<=0)State.particles.splice(i,1);}
+  for(let i=0;i<PM;i++){const p=State.particles[i];if(p){pPos[i*3]=p.x;pPos[i*3+1]=p.y;pPos[i*3+2]=p.z;pCol[i*4]=p.color.r;pCol[i*4+1]=p.color.g;pCol[i*4+2]=p.color.b;pCol[i*4+3]=p.life;}else pCol[i*4+3]=0;}
+  pGeom.attributes.position.needsUpdate=true;pGeom.attributes.color.needsUpdate=true;
+
+  obsGroup.children.forEach(m=>{m.rotation.x+=0.01*dt;m.rotation.y+=0.015*dt;});
+  pointLight.position.copy(ballMesh.position);
+  const rallyHeat=Math.min(State.match.rallyHits/15,1);
+  pointLight.color.setHex(B.vz>0?0x00aaff:0xff4400);
+  pointLight.intensity=1.2+rallyHeat*0.8;
+  tunnelGroup.children.forEach((l,i)=>{if(l.material)l.material.opacity=(l.userData.baseOpacity||0.3)+Math.sin(time*0.001+i*0.1)*0.08;});
+
+  // Screen shake
+  if(shakeDuration>0){
+    camera.position.x+=(Math.random()-0.5)*shakeIntensity;
+    camera.position.y+=(Math.random()-0.5)*shakeIntensity;
+    shakeIntensity*=0.9;shakeDuration-=dt;
+    if(shakeDuration<=0)updateCamera();
+  }
+
+  renderer.render(scene,camera);
+}
+
+window.addEventListener('resize',()=>{renderer.setSize(window.innerWidth,window.innerHeight);renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));updateCamera();});
+requestAnimationFrame(loop);
+showScreen('title');
+</script>
+</body>
+</html>

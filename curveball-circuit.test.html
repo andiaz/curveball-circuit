@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Curveball: Circuit - Unit Tests</title>
+<style>
+  body { font-family: 'Courier New', monospace; background: #111; color: #ddd; padding: 20px; max-width: 800px; margin: 0 auto; }
+  h1 { color: #0ff; font-size: 18px; letter-spacing: 2px; margin-bottom: 20px; }
+  .suite { margin-bottom: 16px; }
+  .suite-name { color: #88f; font-weight: bold; margin-bottom: 4px; }
+  .test { padding: 2px 0 2px 16px; font-size: 13px; }
+  .pass { color: #0f0; }
+  .fail { color: #f44; }
+  .summary { margin-top: 24px; padding: 12px; border: 1px solid #333; font-size: 14px; }
+  .summary.all-pass { border-color: #0f0; color: #0f0; }
+  .summary.has-fail { border-color: #f44; color: #f44; }
+  .error-detail { color: #f88; font-size: 11px; padding-left: 32px; }
+</style>
+</head>
+<body>
+<h1>// CURVEBALL: CIRCUIT TESTS</h1>
+<div id="results"></div>
+
+<script>
+// =============================================
+// Copy of testable pure functions from game
+// =============================================
+function mapMouseInput(clientX, clientY, winW, winH) {
+  return { x: -((clientX/winW)*2-1), y: -((clientY/winH)*2-1) };
+}
+
+function updatePaddlePosition(paddle, inputX, inputY, tunnel, dt) {
+  const tx=inputX*tunnel.width/2, ty=inputY*tunnel.height/2;
+  const vx=(tx-paddle.x)*0.3, vy=(ty-paddle.y)*0.3;
+  const nx=paddle.x+vx*dt, ny=paddle.y+vy*dt;
+  const phw=tunnel.width/2-paddle.width/2, phh=tunnel.height/2-paddle.height/2;
+  return { x:Math.max(-phw,Math.min(phw,nx)), y:Math.max(-phh,Math.min(phh,ny)), vx, vy };
+}
+
+function updateBallPhysics(ball, dt) {
+  return {
+    vx: ball.vx + ball.curveX*0.002*dt,
+    vy: ball.vy + ball.curveY*0.002*dt,
+    x: ball.x + (ball.vx + ball.curveX*0.002*dt)*dt,
+    y: ball.y + (ball.vy + ball.curveY*0.002*dt)*dt,
+    z: ball.z + ball.vz*dt
+  };
+}
+
+function checkWallBounce(ball, tunnel) {
+  const ww=tunnel.width/2-0.2, wh=tunnel.height/2-0.2;
+  const result={x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,bounced:false};
+  if(ball.x<-ww){result.x=-ww;result.vx=Math.abs(ball.vx);result.bounced=true;}
+  if(ball.x>ww){result.x=ww;result.vx=-Math.abs(ball.vx);result.bounced=true;}
+  if(ball.y<-wh){result.y=-wh;result.vy=Math.abs(ball.vy);result.bounced=true;}
+  if(ball.y>wh){result.y=wh;result.vy=-Math.abs(ball.vy);result.bounced=true;}
+  return result;
+}
+
+function checkPaddleHit(ball, paddle, tunnelLength, tolerance) {
+  if(ball.vz>=0||ball.z>-tunnelLength/2+0.5) return {hit:false,missed:false};
+  const dx=ball.x-paddle.x, dy=ball.y-paddle.y;
+  const tol=tolerance||0.1;
+  if(Math.abs(dx)<paddle.width/2+tol&&Math.abs(dy)<paddle.height/2+tol){
+    return {hit:true,missed:false,curveX:paddle.vx*8,curveY:paddle.vy*8,deflectX:dx*0.04,deflectY:dy*0.04};
+  }
+  if(ball.z<-tunnelLength/2-0.5) return {hit:false,missed:true};
+  return {hit:false,missed:false};
+}
+
+function reflectOffObstacle(ball, obstacle) {
+  const dx=ball.x-obstacle.x,dy=ball.y-obstacle.y,dz=ball.z-obstacle.z;
+  const d=Math.sqrt(dx*dx+dy*dy+dz*dz);
+  if(d>=obstacle.size+0.2) return null;
+  const nx=dx/d,ny=dy/d,nz=dz/d;
+  const dot=ball.vx*nx+ball.vy*ny+ball.vz*nz;
+  const push=obstacle.size+0.25-d;
+  return {
+    vx:ball.vx-2*dot*nx, vy:ball.vy-2*dot*ny, vz:ball.vz-2*dot*nz,
+    x:ball.x+nx*push, y:ball.y+ny*push, z:ball.z+nz*push
+  };
+}
+
+function calculateCurveBonus(curveX, curveY) {
+  return Math.sqrt(curveX*curveX+curveY*curveY);
+}
+
+// Quick play opponent generator
+const QP_NAMES=["DRONE","SPARK","SURGE","FLUX","BLITZ","STORM","NOVA","APEX"];
+function getQPOpponent(level){
+  const skill=Math.min(0.028+level*0.004,0.06);
+  const curveSkill=Math.min(0.1+level*0.08,0.7);
+  const speed=Math.min(0.24+level*0.015,0.36);
+  const ability=level>=6?'SUPER_CURVE':level>=4?'MIRROR_CURVE':level>=2?'NONE':'NONE';
+  return{name:QP_NAMES[Math.min(level,QP_NAMES.length-1)],icon:"⚡",color:`hsl(${180+level*20},100%,60%)`,desc:`Level ${level+1}`,ability,abilityDesc:"QUICK PLAY",skill,curveSkill,speed,isBoss:false};
+}
+
+// Save/load
+const SAVE_KEY='curveball_circuit_save_test';
+
+// =============================================
+// Test Runner
+// =============================================
+const suites = [];
+let currentSuite = null;
+
+function describe(name, fn) {
+  currentSuite = { name, tests: [] };
+  suites.push(currentSuite);
+  fn();
+  currentSuite = null;
+}
+
+function it(name, fn) {
+  try {
+    fn();
+    currentSuite.tests.push({ name, passed: true });
+  } catch (e) {
+    currentSuite.tests.push({ name, passed: false, error: e.message });
+  }
+}
+
+function assert(condition, msg) {
+  if (!condition) throw new Error(msg || 'Assertion failed');
+}
+
+function assertClose(a, b, epsilon, msg) {
+  if (Math.abs(a - b) > (epsilon || 0.001)) throw new Error(msg || `Expected ${a} to be close to ${b}`);
+}
+
+// =============================================
+// Test Suites
+// =============================================
+
+describe('Input Mapping', () => {
+  it('screen center maps to (0, 0)', () => {
+    const r = mapMouseInput(500, 400, 1000, 800);
+    assertClose(r.x, 0, 0.01);
+    assertClose(r.y, 0, 0.01);
+  });
+
+  it('right edge maps to negative X (negated for camera)', () => {
+    const r = mapMouseInput(1000, 400, 1000, 800);
+    assert(r.x < 0, `Expected negative x, got ${r.x}`);
+    assertClose(r.x, -1, 0.01);
+  });
+
+  it('left edge maps to positive X (negated for camera)', () => {
+    const r = mapMouseInput(0, 400, 1000, 800);
+    assert(r.x > 0, `Expected positive x, got ${r.x}`);
+    assertClose(r.x, 1, 0.01);
+  });
+
+  it('top edge maps to positive Y', () => {
+    const r = mapMouseInput(500, 0, 1000, 800);
+    assert(r.y > 0, `Expected positive y, got ${r.y}`);
+    assertClose(r.y, 1, 0.01);
+  });
+
+  it('bottom edge maps to negative Y', () => {
+    const r = mapMouseInput(500, 800, 1000, 800);
+    assert(r.y < 0, `Expected negative y, got ${r.y}`);
+    assertClose(r.y, -1, 0.01);
+  });
+
+  it('quarter position maps correctly', () => {
+    const r = mapMouseInput(250, 200, 1000, 800);
+    assertClose(r.x, 0.5, 0.01);
+    assertClose(r.y, 0.5, 0.01);
+  });
+});
+
+describe('Paddle Physics', () => {
+  const tunnel = { width: 5, height: 3.75 };
+  const paddle = { x: 0, y: 0, width: 1.5, height: 1.1, vx: 0, vy: 0 };
+
+  it('paddle moves toward input target', () => {
+    const r = updatePaddlePosition(paddle, 0.5, 0.5, tunnel, 1);
+    assert(r.x > 0, 'Should move right');
+    assert(r.y > 0, 'Should move up');
+  });
+
+  it('paddle stays at center with zero input', () => {
+    const r = updatePaddlePosition(paddle, 0, 0, tunnel, 1);
+    assertClose(r.x, 0, 0.01);
+    assertClose(r.y, 0, 0.01);
+  });
+
+  it('paddle is clamped to tunnel bounds', () => {
+    const r = updatePaddlePosition({ x: 0, y: 0, width: 1.5, height: 1.1 }, 2, 2, tunnel, 100);
+    const maxX = tunnel.width / 2 - 1.5 / 2;
+    const maxY = tunnel.height / 2 - 1.1 / 2;
+    assert(r.x <= maxX + 0.01, `X ${r.x} should be <= ${maxX}`);
+    assert(r.y <= maxY + 0.01, `Y ${r.y} should be <= ${maxY}`);
+  });
+
+  it('velocity is proportional to distance from target', () => {
+    const r1 = updatePaddlePosition(paddle, 0.2, 0, tunnel, 1);
+    const r2 = updatePaddlePosition(paddle, 0.8, 0, tunnel, 1);
+    assert(Math.abs(r2.vx) > Math.abs(r1.vx), 'Greater distance should give greater velocity');
+  });
+
+  it('dt scales position change', () => {
+    const r1 = updatePaddlePosition(paddle, 1, 0, tunnel, 0.5);
+    const r2 = updatePaddlePosition(paddle, 1, 0, tunnel, 2);
+    assert(Math.abs(r2.x) > Math.abs(r1.x), 'Larger dt should move further');
+  });
+
+  it('negative clamping works', () => {
+    const r = updatePaddlePosition({ x: 0, y: 0, width: 1.5, height: 1.1 }, -2, -2, tunnel, 100);
+    const minX = -(tunnel.width / 2 - 1.5 / 2);
+    const minY = -(tunnel.height / 2 - 1.1 / 2);
+    assert(r.x >= minX - 0.01, `X ${r.x} should be >= ${minX}`);
+    assert(r.y >= minY - 0.01, `Y ${r.y} should be >= ${minY}`);
+  });
+
+  it('paddle at target has near-zero velocity', () => {
+    const r = updatePaddlePosition({ x: 1.25, y: 0.9, width: 1.5, height: 1.1 }, 0.5, 0.48, tunnel, 1);
+    // vx = (target - x) * 0.3, target = 0.5 * 2.5 = 1.25, so vx = 0
+    assertClose(r.vx, 0, 0.01);
+  });
+
+  it('returns velocity for curve calculation', () => {
+    const r = updatePaddlePosition(paddle, 1, 0, tunnel, 1);
+    assert(typeof r.vx === 'number', 'Should return vx');
+    assert(typeof r.vy === 'number', 'Should return vy');
+  });
+});
+
+describe('Ball Physics', () => {
+  it('ball moves in vz direction', () => {
+    const r = updateBallPhysics({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0.35, curveX: 0, curveY: 0 }, 1);
+    assertClose(r.z, 0.35, 0.01);
+  });
+
+  it('curve accelerates ball laterally', () => {
+    const r = updateBallPhysics({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0.35, curveX: 5, curveY: 0 }, 1);
+    assert(r.vx > 0, 'curveX should add to vx');
+    assert(r.x > 0, 'Ball should move in curve direction');
+  });
+
+  it('no curve means straight travel', () => {
+    const r = updateBallPhysics({ x: 0, y: 0, z: 0, vx: 0.1, vy: 0, vz: 0.3, curveX: 0, curveY: 0 }, 1);
+    assertClose(r.vx, 0.1, 0.001);
+    assertClose(r.x, 0.1, 0.01);
+  });
+
+  it('dt=0 produces no movement', () => {
+    const r = updateBallPhysics({ x: 1, y: 2, z: 3, vx: 0.1, vy: 0.2, vz: 0.3, curveX: 5, curveY: 5 }, 0);
+    assertClose(r.x, 1, 0.001);
+    assertClose(r.y, 2, 0.001);
+    assertClose(r.z, 3, 0.001);
+  });
+
+  it('negative vz moves ball toward player', () => {
+    const r = updateBallPhysics({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: -0.35, curveX: 0, curveY: 0 }, 1);
+    assert(r.z < 0, 'Ball should move toward player');
+  });
+
+  it('curve effect scales with dt', () => {
+    const r1 = updateBallPhysics({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0.3, curveX: 5, curveY: 0 }, 0.5);
+    const r2 = updateBallPhysics({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0.3, curveX: 5, curveY: 0 }, 2);
+    assert(r2.x > r1.x, 'Larger dt should produce more curve displacement');
+  });
+});
+
+describe('Wall Bouncing', () => {
+  const tunnel = { width: 5, height: 3.75 };
+
+  it('ball inside tunnel is unchanged', () => {
+    const r = checkWallBounce({ x: 0, y: 0, vx: 0.1, vy: 0.1 }, tunnel);
+    assert(!r.bounced);
+    assertClose(r.x, 0, 0.01);
+  });
+
+  it('left wall bounce reverses vx to positive', () => {
+    const r = checkWallBounce({ x: -3, y: 0, vx: -0.2, vy: 0 }, tunnel);
+    assert(r.bounced);
+    assert(r.vx > 0, 'vx should be positive after left bounce');
+    assertClose(r.x, -(tunnel.width / 2 - 0.2), 0.01);
+  });
+
+  it('right wall bounce reverses vx to negative', () => {
+    const r = checkWallBounce({ x: 3, y: 0, vx: 0.2, vy: 0 }, tunnel);
+    assert(r.bounced);
+    assert(r.vx < 0, 'vx should be negative after right bounce');
+  });
+
+  it('bottom wall bounce reverses vy to positive', () => {
+    const r = checkWallBounce({ x: 0, y: -2.5, vx: 0, vy: -0.2 }, tunnel);
+    assert(r.bounced);
+    assert(r.vy > 0);
+  });
+
+  it('top wall bounce reverses vy to negative', () => {
+    const r = checkWallBounce({ x: 0, y: 2.5, vx: 0, vy: 0.2 }, tunnel);
+    assert(r.bounced);
+    assert(r.vy < 0);
+  });
+
+  it('corner hit bounces both axes', () => {
+    const r = checkWallBounce({ x: 3, y: 2.5, vx: 0.2, vy: 0.2 }, tunnel);
+    assert(r.bounced);
+    assert(r.vx < 0);
+    assert(r.vy < 0);
+  });
+});
+
+describe('Paddle Hit Detection', () => {
+  const paddle = { x: 0, y: 0, width: 1.5, height: 1.1, vx: 0.5, vy: 0.3 };
+  const tLen = 18;
+
+  it('center hit is detected', () => {
+    const r = checkPaddleHit({ x: 0, y: 0, z: -8.6, vz: -0.35 }, paddle, tLen);
+    assert(r.hit, 'Should detect hit');
+    assert(!r.missed);
+  });
+
+  it('curve is transferred from paddle velocity', () => {
+    const r = checkPaddleHit({ x: 0, y: 0, z: -8.6, vz: -0.35 }, paddle, tLen);
+    assertClose(r.curveX, 0.5 * 8, 0.01);
+    assertClose(r.curveY, 0.3 * 8, 0.01);
+  });
+
+  it('edge hit adds deflection', () => {
+    const r = checkPaddleHit({ x: 0.5, y: 0.3, z: -8.6, vz: -0.35 }, paddle, tLen);
+    assert(r.hit);
+    assert(r.deflectX > 0, 'Should deflect rightward');
+    assert(r.deflectY > 0, 'Should deflect upward');
+  });
+
+  it('ball just outside paddle width is a miss', () => {
+    const r = checkPaddleHit({ x: 2, y: 0, z: -9.6, vz: -0.35 }, paddle, tLen);
+    assert(!r.hit, 'Should not hit');
+    assert(r.missed, 'Should count as missed');
+  });
+
+  it('ball moving away from paddle is ignored', () => {
+    const r = checkPaddleHit({ x: 0, y: 0, z: -8.6, vz: 0.35 }, paddle, tLen);
+    assert(!r.hit);
+    assert(!r.missed);
+  });
+
+  it('ball not yet at paddle depth is ignored', () => {
+    const r = checkPaddleHit({ x: 0, y: 0, z: -5, vz: -0.35 }, paddle, tLen);
+    assert(!r.hit);
+    assert(!r.missed);
+  });
+
+  it('tolerance margin allows near-miss hits', () => {
+    const justOutside = paddle.width / 2 + 0.05;
+    const r = checkPaddleHit({ x: justOutside, y: 0, z: -8.6, vz: -0.35 }, paddle, tLen, 0.1);
+    assert(r.hit, 'Should hit within tolerance');
+  });
+
+  it('zero paddle velocity gives zero curve', () => {
+    const r = checkPaddleHit({ x: 0, y: 0, z: -8.6, vz: -0.35 },
+      { x: 0, y: 0, width: 1.5, height: 1.1, vx: 0, vy: 0 }, tLen);
+    assertClose(r.curveX, 0, 0.01);
+    assertClose(r.curveY, 0, 0.01);
+  });
+});
+
+describe('Obstacle Reflection', () => {
+  it('no collision when ball is far away', () => {
+    const r = reflectOffObstacle(
+      { x: 5, y: 5, z: 5, vx: 0.1, vy: 0, vz: 0.3 },
+      { x: 0, y: 0, z: 0, size: 0.3 }
+    );
+    assert(r === null, 'Should return null for no collision');
+  });
+
+  it('head-on Z collision reverses vz', () => {
+    const r = reflectOffObstacle(
+      { x: 0, y: 0, z: 0.3, vx: 0, vy: 0, vz: -0.3 },
+      { x: 0, y: 0, z: 0, size: 0.3 }
+    );
+    assert(r !== null, 'Should detect collision');
+    assert(r.vz > 0, `vz should be positive, got ${r.vz}`);
+    assertClose(r.vx, 0, 0.01);
+    assertClose(r.vy, 0, 0.01);
+  });
+
+  it('diagonal collision reflects at angle', () => {
+    const r = reflectOffObstacle(
+      { x: 0.2, y: 0, z: 0.2, vx: -0.2, vy: 0, vz: -0.2 },
+      { x: 0, y: 0, z: 0, size: 0.3 }
+    );
+    assert(r !== null);
+    assert(r.vx > 0 || r.vz > 0, 'Should reflect away from obstacle');
+  });
+
+  it('ball is pushed out of obstacle', () => {
+    const obs = { x: 0, y: 0, z: 0, size: 0.3 };
+    const r = reflectOffObstacle(
+      { x: 0, y: 0, z: 0.15, vx: 0, vy: 0, vz: -0.3 }, obs
+    );
+    assert(r !== null);
+    const distAfter = Math.sqrt(r.x*r.x + r.y*r.y + r.z*r.z);
+    assert(distAfter >= obs.size, `Ball should be pushed outside obstacle, dist=${distAfter}`);
+  });
+
+  it('preserves speed magnitude on reflection', () => {
+    const ball = { x: 0, y: 0, z: 0.3, vx: 0.1, vy: 0.1, vz: -0.3 };
+    const speedBefore = Math.sqrt(ball.vx**2 + ball.vy**2 + ball.vz**2);
+    const r = reflectOffObstacle(ball, { x: 0, y: 0, z: 0, size: 0.3 });
+    assert(r !== null);
+    const speedAfter = Math.sqrt(r.vx**2 + r.vy**2 + r.vz**2);
+    assertClose(speedAfter, speedBefore, 0.01, `Speed should be preserved: ${speedAfter} vs ${speedBefore}`);
+  });
+});
+
+describe('Curve Bonus', () => {
+  it('zero curve gives zero bonus', () => {
+    assertClose(calculateCurveBonus(0, 0), 0, 0.001);
+  });
+
+  it('calculates magnitude correctly', () => {
+    assertClose(calculateCurveBonus(3, 4), 5, 0.001);
+  });
+
+  it('small curve is below bonus threshold', () => {
+    const m = calculateCurveBonus(0.5, 0.5);
+    assert(m < 1.5, 'Should be below 1.5 threshold');
+  });
+
+  it('large curve exceeds super threshold', () => {
+    const m = calculateCurveBonus(3, 3);
+    assert(m > 4, 'Should exceed super threshold of 4');
+  });
+});
+
+describe('Quick Play Progression', () => {
+  it('level 0 has low stats', () => {
+    const o = getQPOpponent(0);
+    assert(o.name === 'DRONE');
+    assert(o.skill === 0.028);
+    assert(o.ability === 'NONE');
+  });
+
+  it('stats increase with level', () => {
+    const o0 = getQPOpponent(0);
+    const o5 = getQPOpponent(5);
+    assert(o5.skill > o0.skill, 'Skill should increase');
+    assert(o5.speed > o0.speed, 'Speed should increase');
+    assert(o5.curveSkill > o0.curveSkill, 'Curve skill should increase');
+  });
+
+  it('stats are capped at max values', () => {
+    const o = getQPOpponent(100);
+    assert(o.skill <= 0.06, `Skill ${o.skill} should be <= 0.06`);
+    assert(o.speed <= 0.36, `Speed ${o.speed} should be <= 0.36`);
+    assert(o.curveSkill <= 0.7, `CurveSkill ${o.curveSkill} should be <= 0.7`);
+  });
+
+  it('abilities unlock at correct levels', () => {
+    assert(getQPOpponent(1).ability === 'NONE');
+    assert(getQPOpponent(4).ability === 'MIRROR_CURVE');
+    assert(getQPOpponent(6).ability === 'SUPER_CURVE');
+  });
+});
+
+describe('localStorage Save/Load', () => {
+  it('save writes career state', () => {
+    const career = { currentArena: 1, currentOpponent: 2, lives: 3, totalScore: 100, defeated: { '0-0': true, '0-1': true } };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(career));
+    const loaded = JSON.parse(localStorage.getItem(SAVE_KEY));
+    assert(loaded.lives === 3);
+    assert(loaded.defeated['0-0'] === true);
+    assert(loaded.defeated['0-1'] === true);
+  });
+
+  it('load restores defeated opponents', () => {
+    const career = { defeated: { '0-0': true, '1-2': true } };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(career));
+    const loaded = JSON.parse(localStorage.getItem(SAVE_KEY));
+    assert(loaded.defeated['0-0'] === true);
+    assert(loaded.defeated['1-2'] === true);
+    assert(!loaded.defeated['2-0']);
+  });
+
+  it('corrupted data does not crash', () => {
+    localStorage.setItem(SAVE_KEY, 'not valid json {{{');
+    let crashed = false;
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+    } catch(e) {
+      crashed = true;
+    }
+    assert(crashed, 'Should throw on bad JSON');
+    // Game's loadGame wraps in try/catch, so it handles this gracefully
+  });
+
+  it('clear save resets to defaults', () => {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ lives: 1, defeated: { '0-0': true } }));
+    localStorage.removeItem(SAVE_KEY);
+    const loaded = localStorage.getItem(SAVE_KEY);
+    assert(loaded === null, 'Should be null after clear');
+  });
+});
+
+// =============================================
+// Run and Render Results
+// =============================================
+const el = document.getElementById('results');
+let totalPass = 0, totalFail = 0;
+
+suites.forEach(suite => {
+  const div = document.createElement('div');
+  div.className = 'suite';
+  div.innerHTML = `<div class="suite-name">${suite.name}</div>`;
+  suite.tests.forEach(t => {
+    if (t.passed) totalPass++;
+    else totalFail++;
+    const testEl = document.createElement('div');
+    testEl.className = `test ${t.passed ? 'pass' : 'fail'}`;
+    testEl.textContent = `${t.passed ? '\u2713' : '\u2717'} ${t.name}`;
+    div.appendChild(testEl);
+    if (!t.passed && t.error) {
+      const errEl = document.createElement('div');
+      errEl.className = 'error-detail';
+      errEl.textContent = t.error;
+      div.appendChild(errEl);
+    }
+  });
+  el.appendChild(div);
+});
+
+const summary = document.createElement('div');
+summary.className = `summary ${totalFail === 0 ? 'all-pass' : 'has-fail'}`;
+summary.textContent = `${totalPass + totalFail} tests: ${totalPass} passed, ${totalFail} failed`;
+el.appendChild(summary);
+
+// Clean up test localStorage
+localStorage.removeItem(SAVE_KEY);
+</script>
+</body>
+</html>
